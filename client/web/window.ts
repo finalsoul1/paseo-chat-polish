@@ -106,33 +106,44 @@ export function tagWindow(roots: DomElement[]) {
 }
 
 // ---- Floating: the window's buttons on the header's line ----
-// The panel's inset moves the header down, away from the macOS window buttons and the sidebar toggle beside them (Paseo lines those up
-// with the flat header). The toggle moves by CSS (--cp-w-btn-shift); the buttons through the desktop preload, by the offset Paseo gives
-// them (-4, sent again with every theme change, so followThemeColors calls realignWindowButtons after).
+// The panel's inset moves the header down, away from the macOS window buttons (Paseo lines those up with the flat header). The buttons
+// move through the desktop preload, by the offset Paseo gives them (-4, sent again with every theme change, so followThemeColors calls
+// realignWindowButtons after). The sidebar toggle and the sidebar's top bar sit inside the inset sidebar panel, each at its own height,
+// so each is measured and moved by CSS onto the same line (--cp-w-toggle-shift, --cp-w-topbar-shift).
 // Paseo 0.20 draws the toggle at the window's corner (WindowSidebarMenuToggle: no testID, a window no-drag control with aria-expanded);
 // before, the sidebar's own close button.
 const SIDEBAR_TOGGLE = ':is([data-window-no-drag][aria-expanded], [data-testid="sidebar-close"])';
 let alignTimer: ReturnType<typeof setTimeout> | undefined;
 const PASEO_LIGHTS_OFFSET = -4;
+// Where the buttons' center lands for an offset of 0: Paseo's main process places their top at 14pt, and they are 14pt tall.
+const LIGHTS_CENTER = 21;
 let buttonShift = 0;
+const shifts: Record<string, number> = {};
 type DesktopWindow = { updateChrome?(update: { trafficLightOffsetY?: number }): Promise<unknown> };
 const desktopWindow = () => (globalThis as { paseoDesktop?: { window?: { getCurrentWindow?(): DesktopWindow } } }).paseoDesktop?.window?.getCurrentWindow?.();
 
+const middle = (el: DomElement) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+
+function setShift(name: string, el: DomElement | null, line: number | null) {
+  const old = shifts[name] ?? 0;
+  const shift = el && line !== null ? Math.round(line - (middle(el) - old)) : 0;
+  if (shift === old) return;
+  shifts[name] = shift;
+  shift ? document.documentElement.style.setProperty(name, `${shift}px`) : document.documentElement.style.removeProperty(name);
+}
+
 function alignWindowButtons(on: boolean) {
-  const header = on ? document.querySelector(`[${WIN}="header"]`) : null;
-  const toggle = on ? document.querySelector(SIDEBAR_TOGGLE) : null;
-  let shift = 0;
-  if (header && toggle) {
-    const h = header.getBoundingClientRect();
-    const t = toggle.getBoundingClientRect();
-    // The toggle's center before this shift: where the window buttons sit too.
-    shift = Math.round(h.top + h.height / 2 - (t.top + t.height / 2 - buttonShift));
-    // Paseo's preload ignores an offset over 10pt; then nothing moves rather than only the toggle.
-    if (Math.abs(PASEO_LIGHTS_OFFSET + shift) > 10) shift = 0;
-  } else if (on) return;
-  if (shift === buttonShift) return;
-  buttonShift = shift;
-  shift ? document.documentElement.style.setProperty("--cp-w-btn-shift", `${shift}px`) : document.documentElement.style.removeProperty("--cp-w-btn-shift");
+  // Hidden workspaces keep their header mounted at zero size; the line is the shown one's.
+  const header = on ? Array.from(document.querySelectorAll(`[${WIN}="header"]`)).find((el) => el.getBoundingClientRect().height > 0) ?? null : null;
+  if (on && !header) return;
+  let lights = header ? Math.round(middle(header) - (LIGHTS_CENTER + PASEO_LIGHTS_OFFSET)) : 0;
+  // Paseo's preload ignores an offset over 10pt; then the buttons stay and the toggle and top bar line up with them instead.
+  if (Math.abs(PASEO_LIGHTS_OFFSET + lights) > 10) lights = 0;
+  const line = header ? LIGHTS_CENTER + PASEO_LIGHTS_OFFSET + lights : null;
+  setShift("--cp-w-toggle-shift", on ? document.querySelector(SIDEBAR_TOGGLE) : null, line);
+  setShift("--cp-w-topbar-shift", on ? document.querySelector(`[${WIN}="topbar"]`) : null, line);
+  if (lights === buttonShift) return;
+  buttonShift = lights;
   sendButtonOffset();
 }
 
@@ -324,9 +335,10 @@ ${FLOAT} ${EXPLORER_HANDLE} { background-color: var(--cp-w-hair) !important; }
 ${FLOAT} [${WIN}="titlebar"] { margin-top: 9px; margin-right: 9px; }
 /* The sidebar toggle beside the macOS window buttons follows them down to the header's line (alignWindowButtons), and so do the
    sidebar's top bar buttons that share their line. */
-${FLOAT} :is(${SIDEBAR_TOGGLE}, [${WIN}="topbar"]) { transform: translateY(var(--cp-w-btn-shift, 0px)); }
+${FLOAT} ${SIDEBAR_TOGGLE} { transform: translateY(var(--cp-w-toggle-shift, 0px)); }
+${FLOAT} [${WIN}="topbar"] { transform: translateY(var(--cp-w-topbar-shift, 0px)); }
 /* Paseo 0.21's rows under that top bar (plugin items, then the rest of the sidebar) move down as far, keeping Paseo's gap below it. */
-${FLOAT} [data-testid="sidebar-nav-scroll"] { margin-top: var(--cp-w-btn-shift, 0px); }
+${FLOAT} [data-testid="sidebar-nav-scroll"] { margin-top: var(--cp-w-topbar-shift, 0px); }
 
 /* Resize handles keep their place and hit area (Paseo's spans the edge, or the gap when floating); a 2px accent line shows only on
    hover or while dragging. The Explorer's is Paseo's own highlight (3px, on hover and drag), thinned and moved into the gap. */
