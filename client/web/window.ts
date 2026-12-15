@@ -309,15 +309,15 @@ ${W} [data-cp-fs="D"] { --cp-fs: var(--colors-status-danger); }
 ${W} ${EXPLORER_HANDLE} { background-color: transparent !important; }
 ${FLAT}${LIGHT} ${EXPLORER_HANDLE} { background-color: var(--colors-border) !important; }
 
-/* Floating: the main area (header, tabs, chat) is a panel inset from the window, which takes the sidebar's color. The right inset sits
-   on the row of panel and Explorer, and the gap to the Explorer inside the Explorer: its resize handle is clipped to the Explorer's
-   column, so that is the only place a hit area across the gap can be. */
+/* Floating: the left sidebar and the row of main area and Explorer are two panels inset from an accent-tinted window, like VS Code's.
+   The main area and the Explorer share one panel, split by the Explorer's resize handle drawn as a hairline. */
 /* The insets must paint: the desktop window is transparent wherever Paseo draws nothing. */
-${FLOAT}, ${FLOAT} body, ${FLOAT} #root, ${FLOAT} [data-testid="wide-shell"], ${FLOAT} [data-cp-win-bg] { background-color: var(--colors-surface-sidebar) !important; }
-${FLOAT} [${WIN}="row"] { padding-right: 8px !important; background-color: var(--colors-surface-sidebar) !important; }
-${FLOAT} [${WIN}="panel"] { margin: 8px 0 8px 8px !important; border: 1px solid var(--cp-w-edge); border-radius: 10px; overflow: hidden; }
-/* The tab row starts at the panel's top inset plus border, so the rule under it lines up with the one under the header. */
-${FLOAT} [data-testid="workspace-explorer-sidebar"] { padding-left: 8px !important; padding-top: 9px !important; }
+${FLOAT} { --cp-w-frame: color-mix(in srgb, var(--colors-accent) 14%, var(--colors-surface-sidebar)); --cp-w-lift: 0 1px 3px rgba(0, 0, 0, 0.07); }
+${FLOAT}, ${FLOAT} body, ${FLOAT} #root, ${FLOAT} [data-testid="wide-shell"], ${FLOAT} [data-cp-win-bg] { background-color: var(--cp-w-frame) !important; }
+${FLOAT} [${WIN}="row"] { margin: 8px !important; border: 1px solid var(--cp-w-hair); border-radius: 10px; overflow: hidden; box-shadow: var(--cp-w-lift); background-color: var(--colors-surface0) !important; }
+${FLOAT} [${WIN}="left-wrap"], ${FLOAT} [${WIN}="left-col"], ${FLOAT} [${WIN}="left-clip"] { background-color: var(--cp-w-frame) !important; }
+${FLOAT} [${WIN}="left"] { margin: 8px 0 8px 8px !important; border: 1px solid var(--cp-w-hair) !important; border-radius: 10px; overflow: hidden; box-shadow: var(--cp-w-lift); background-color: var(--colors-surface-sidebar) !important; }
+${FLOAT} ${EXPLORER_HANDLE} { background-color: var(--cp-w-hair) !important; }
 
 /* The desktop titlebar slot of the Explorer toggle is anchored to the window (top 0, right 4px), so floating's inset leaves it above and
    beside the header it belongs to: move it by the panel's inset plus border (8 + 1) to sit where it does in the flat layout. */
@@ -336,7 +336,5 @@ ${W} [${WIN}="left-wrap"], ${W} [${WIN}="left-col"] { z-index: 1 !important; }/*
 ${W} [${WIN}="left-clip"] { overflow: visible !important; }
 ${FLOAT} ${LEFT_HANDLE} { right: -9px !important; width: 10px !important; }
 ${W} ${EXPLORER_HIGHLIGHT} { width: 2px !important; left: 0 !important; }
-${FLOAT} ${EXPLORER_HIT} { left: 0 !important; width: 8px !important; }
-${FLOAT} ${EXPLORER_HIGHLIGHT} { left: 3px !important; }
 @media (prefers-reduced-motion: reduce) { ${W} ${LEFT_HANDLE}::after { transition: none; } }
 `;
