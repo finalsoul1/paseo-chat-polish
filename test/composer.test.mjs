@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 const providers = { entries: [{ provider: "claude", label: "Claude", models: [{ id: "opus", label: "Opus 5.5" }, { id: "sonnet", label: "Sonnet 5.5" }, { id: "old", label: "Old", isSelectable: false }] }, { provider: "codex", label: "Codex", enabled: false, models: [{ id: "gpt", label: "GPT" }] }] };
 const agent = (id, title, extra = {}) => ({ agent: { id, title, provider: "claude", model: "opus", cwd: "/work/app", status: "idle", ...extra } });
-const paseo = { providers: { snapshot: async () => providers }, agents: { list: async () => ({ entries: [agent("a1aaaaaaaa", "Fix login"), agent("b2bbbbbbbb", null), agent("c3cccccccc", "Write docs"), agent("d4dddddddd", "Docs cleanup")] }) } };
+const paseo = { providers: { snapshot: async () => providers }, workspaces: { list: async () => ({ entries: [] }) }, agents: { list: async () => ({ entries: [agent("a1aaaaaaaa", "Fix login"), agent("b2bbbbbbbb", null), agent("c3cccccccc", "Write docs"), agent("d4dddddddd", "Docs cleanup")] }) } };
 
 test("composer: agents match every query word, untitled agents get a name, the reference carries the id", async () => {
   const { searchAgentItems } = await import("../server/composer.ts");
@@ -18,6 +18,22 @@ test("composer: agents match every query word, untitled agents get a name, the r
   assert.equal(hit.identifier, "@a1aaaaaa");
   assert.match(hit.text, /Agent id: a1aaaaaaaa/);
   assert.equal(hit.subtitle, "Claude · app · idle");
+});
+
+test("composer: agents go by their workspace's name, with their own title where a workspace holds several", async () => {
+  const { searchAgentItems } = await import("../server/composer.ts");
+  const agent = (id, title, workspaceId) => ({ agent: { id, title, workspaceId, provider: "claude", model: null, cwd: "/w/app", status: "idle" } });
+  const entries = [agent("a1", "why is @ broken?", "w1"), agent("a2", "Plan", "w2"), agent("a3", "Build", "w2"), agent("a4", "Loose", null)];
+  const host = { ...paseo, agents: { list: async () => ({ entries }) }, workspaces: { list: async () => ({ entries: [{ id: "w1", name: "Mention sessions" }, { id: "w2", name: "Release" }] }) } };
+  const search = async (query, from = host) => (await searchAgentItems({ query }, { paseo: from })).items;
+  assert.deepEqual((await search("")).map((i) => i.title), ["Mention sessions", "Release · Plan", "Release · Build", "Loose"]);
+  const [byName] = await search("mention");
+  assert.equal(byName.id, "a1");
+  assert.equal(byName.subtitle, "Claude · app · idle · why is @ broken?");
+  assert.match(byName.text, /workspace "Mention sessions" \(workspace id: w1\)/);
+  assert.deepEqual((await search("broken")).map((i) => i.id), ["a1"]);
+  const down = { ...host, workspaces: { list: async () => { throw new Error("offline"); } } };
+  assert.equal((await search("broken", down))[0].title, "why is @ broken?");
 });
 
 test("composer: models carry their provider, skip disabled providers and unselectable ones, best match first", async () => {

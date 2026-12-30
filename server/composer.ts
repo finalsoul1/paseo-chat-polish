@@ -35,24 +35,35 @@ const providerLabels = async (paseo: Paseo) => {
   return { entries, label: (id: string) => entries.find((e) => e.provider === id)?.label ?? id };
 };
 
-/** Other agents on this host, newest first. The attachment is a reference: the agent reads the conversation itself when it needs it. */
+/** Other agents on this host, newest first, named after their workspace like in Paseo's sidebar (an agent's own title is often its first prompt). The attachment is a reference: the agent reads the conversation itself when it needs it. */
 export async function searchAgentItems({ query }: { query: string }, { paseo }: PluginHandlerContext): Promise<PluginAttachmentSearchPayload> {
-  const [{ entries }, providers] = await Promise.all([paseo.agents.list({ sort: [{ key: "updated_at", direction: "desc" }] }), providerLabels(paseo)]);
+  const [{ entries }, providers, workspaces] = await Promise.all([
+    paseo.agents.list({ sort: [{ key: "updated_at", direction: "desc" }] }),
+    providerLabels(paseo),
+    // Without workspace names the agents go by their own titles.
+    paseo.workspaces.list().then(({ entries }) => new Map(entries.map((w) => [w.id, w.name?.trim()])), () => new Map<string, string | undefined>()),
+  ]);
+  const inWorkspace = new Map<string, number>();
+  for (const { agent } of entries) if (agent.workspaceId) inWorkspace.set(agent.workspaceId, (inWorkspace.get(agent.workspaceId) ?? 0) + 1);
   const found = entries.flatMap(({ agent }) => {
-    const title = agent.title?.trim() || "Untitled agent";
+    const agentTitle = agent.title?.trim() || "Untitled agent";
+    const workspace = (agent.workspaceId && workspaces.get(agent.workspaceId)) || undefined;
+    const shared = (inWorkspace.get(agent.workspaceId ?? "") ?? 0) > 1;
+    const title = !workspace || workspace === agentTitle ? agentTitle : shared ? `${workspace} · ${agentTitle}` : workspace;
     const provider = providers.label(agent.provider);
-    return matches(query, title, provider, basename(agent.cwd), agent.id) ? [{ title, provider, agent }] : [];
+    return matches(query, title, agentTitle, provider, basename(agent.cwd), agent.id) ? [{ title, agentTitle, workspace, provider, agent }] : [];
   });
   // Items built only for the matches kept.
-  const items = best(query, found, LIMIT).map(({ title, provider, agent }): PluginAttachmentItem => ({
+  const items = best(query, found, LIMIT).map(({ title, agentTitle, workspace, provider, agent }): PluginAttachmentItem => ({
       id: agent.id,
       identifier: `@${agent.id.slice(0, 8)}`,
       title,
-      subtitle: [provider, basename(agent.cwd), agent.status].filter(Boolean).join(" · "),
+      subtitle: [provider, basename(agent.cwd), agent.status, title === workspace && agentTitle !== workspace && agentTitle].filter(Boolean).join(" · "),
       url: `paseo://agent/${agent.id}`,
       resourceType: "agent",
       text: [
-        `The user is referring to another Paseo agent (a separate conversation on this host): "${title}".`,
+        `The user is referring to another Paseo agent (a separate conversation on this host): "${agentTitle}".`,
+        ...(workspace ? [`It runs in the workspace "${workspace}" (workspace id: ${agent.workspaceId}).`] : []),
         `Agent id: ${agent.id}. Provider: ${provider}${agent.model ? `, model ${agent.model}` : ""}. Folder: ${agent.cwd}. Status: ${agent.status}.`,
         `Its conversation isn't included here. Read it when you need it, with the Paseo MCP tools if you have them (get_agent_activity with this agent id); send_agent_prompt messages it.`,
       ].join("\n"),
