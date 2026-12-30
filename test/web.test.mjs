@@ -112,9 +112,43 @@ __d(function(g,r,i,a,m,e,d){"use strict";Object.defineProperty(e,'__esModule',{v
           mdA.textContent = fence; mdOn = true; mdBox.appendChild(document.createElement('div')); await wait(400);
           mdOn = false; mdBox.appendChild(document.createElement('div')); await wait(400);
           checks.userCodeRestored = mdA.textContent === fence && mdA.childElementCount === 0 && !mdA.hasAttribute('data-cp-md');
-          unmd(); mdBox.remove(); await wait();
+          // Paseo 0.22.5 draws files, commands and skills in a sent prompt as pills, some only once the agent's commands are known: the message
+          // goes back to the text node React holds, and stays Paseo's.
+          mdOn = true; const mdP = mdBox.querySelector('#mdB'); mdP.textContent = 'run \x60x\x60 '; const mdOwn = mdP.firstChild; await wait(400);
+          const mdDrawn = !!mdP.querySelector('code') && !mdOwn.isConnected;
+          mdP.insertAdjacentHTML('beforeend', '<span data-token-source="/review">review</span>'); await wait(400);
+          checks.userPillsLeftToPaseo = mdDrawn && mdP.firstChild === mdOwn && mdP.childNodes.length === 2 && !mdP.hasAttribute('data-cp-md');
+          // The same late pill the way React puts it in: by the nodes it holds, which are out of the page while the message is drawn. It threw, and took the chat down.
+          const mdSettled = !capped; batches = 0;
+          const reactMessage = async (id, change) => {
+            const el = document.createElement('div'); el.setAttribute('data-message-text', 'true'); el.id = id;
+            const row = document.createElement('div'); row.setAttribute('data-testid', 'user-message'); row.appendChild(el);
+            const held = document.createTextNode('run \x60x\x60 then /review it'); el.appendChild(held); mdBox.appendChild(row); await wait(400);
+            const wasDrawn = !!el.querySelector('code') && !held.isConnected;
+            const pill = document.createElement('span'); pill.setAttribute('data-token-source', '/review'); pill.textContent = 'review';
+            let threw = false; try { change(el, held, pill); } catch { threw = true; }
+            await wait(400);
+            const settled = !capped; batches = 0;
+            return { el, ok: wasDrawn && !threw && settled };
+          };
+          const asPill = (el) => el.textContent === 'run \x60x\x60 then review it' && el.querySelectorAll('[data-token-source]').length === 1 && !el.querySelector('[data-cp-md-part]') && !el.hasAttribute('data-cp-md');
+          const text = (value) => document.createTextNode(value);
+          const removed = await reactMessage('mdR', (el, held, pill) => { el.insertBefore(text('run \x60x\x60 then '), held); el.insertBefore(pill, held); el.insertBefore(text(' it'), held); el.removeChild(held); });
+          checks.userLatePillInserted = removed.ok && asPill(removed.el);
+          const replaced = await reactMessage('mdS', (el, held, pill) => { el.removeChild(held); el.appendChild(text('run \x60x\x60 then ')); el.appendChild(pill); el.appendChild(text(' it')); });
+          checks.userLatePillReplaced = replaced.ok && asPill(replaced.el);
+          const reset = await reactMessage('mdU', (el, held, pill) => { el.textContent = ''; el.appendChild(text('run \x60x\x60 then ')); el.appendChild(pill); el.appendChild(text(' it')); });
+          checks.userLatePillAfterReset = reset.ok && asPill(reset.el);
+          // A change without a pill is drawn again, with the new words, also when React only writes to the text node it holds.
+          const wrote = await reactMessage('mdV', (el, held) => { held.nodeValue = 'now \x60y\x60'; mdBox.appendChild(document.createElement('div')); });
+          checks.userCodeFollowsHeldText = wrote.ok && wrote.el.querySelector('code')?.textContent === 'y' && wrote.el.textContent === 'now y';
+          const grown = await reactMessage('mdW', (el, held) => { el.appendChild(text(' and \x60z\x60')); });
+          checks.userCodeRedrawnAfterAppend = grown.ok && grown.el.querySelectorAll('code').length === 2;
+          unmd();
+          checks.userMessagesHandedBack = grown.el.childNodes.length === 2 && !Object.keys(grown.el).length && wrote.el.textContent === 'now \x60y\x60';
+          mdBox.remove(); await wait();
           // These checks mutate on purpose; they must not loop, and they don't count toward the settle budget checked later.
-          checks.userCodeRestored &&= !capped; batches = 0; released = 0;
+          checks.userCodeRestored &&= mdSettled && !capped; batches = 0; released = 0;
           // Beside an attachment Paseo's 240px cap counted the image too and cut the text bubble flat; the plugin clamps the text alone.
           const tall = document.createElement('section');
           tall.innerHTML = '<div data-testid="user-message" id="t14"><div><div><div id="t14clip" style="max-height:240px;overflow:hidden"><div><div style="height:160px"><div role="button"></div></div><div data-message-text="true" style="line-height:20px;font-size:14px;white-space:pre">' + Array(15).fill('long prompt').join('\\n') + '</div></div><div id="t14fade"></div></div><button>Show more</button></div></div></div>'
@@ -160,6 +194,28 @@ __d(function(g,r,i,a,m,e,d){"use strict";Object.defineProperty(e,'__esModule',{v
           const openedTagged = summary.hasAttribute('data-cp-open') && getComputedStyle(summary.firstElementChild).opacity === '1';
           summary.querySelector('[style]').style.transform = 'rotate(0deg)'; await wait();
           checks.turnSummaryOpen = openedTagged && !summary.hasAttribute('data-cp-open');
+          // From Paseo 0.22.5 the open chevron is one that points down.
+          const right = summary.querySelector('svg').innerHTML; summary.querySelector('svg').innerHTML = '<path d="m6 9 6 6 6-6"></path>';
+          summary.querySelector('svg').replaceWith(summary.querySelector('svg').cloneNode(true)); await wait();
+          checks.turnSummaryOpenDown = summary.hasAttribute('data-cp-open');
+          summary.querySelector('svg').innerHTML = right; summary.querySelector('svg').replaceWith(summary.querySelector('svg').cloneNode(true)); await wait();
+          checks.turnSummaryOpenDown &&= !summary.hasAttribute('data-cp-open');
+          // Paseo 0.22.5's gap for a plugin row in place of a step is brought back to 16px, but not on a rail, beside a footer or on the last row.
+          const stepRows = document.createElement('section');
+          const step = (inside, after = '') => '<div data-history-row-id="[&quot;paseo-chat-polish&quot;,&quot;x&quot;]"><div style="margin-bottom: 4px">' + inside + '</div>' + after + '</div>';
+          const own = '<div style="display: contents;"><div>step</div></div>';
+          stepRows.innerHTML = step(own) + step('<div>' + own + '</div>') + step(own, '<div data-testid="turn-footer"></div>') + step(own);
+          document.body.appendChild(stepRows); await wait();
+          checks.stepGaps = [...stepRows.children].map((row) => getComputedStyle(row.firstElementChild).marginBottom).join() === '16px,4px,4px,4px';
+          stepRows.remove(); await wait();
+          // Paseo 0.22.5's rich text input sits one box deeper than the textarea did.
+          const rich = document.createElement('div'); rich.dataset.testid = 'message-input-root';
+          rich.innerHTML = '<div><div><div><div style="display: contents;"><div><div data-prompt-editor style="min-height: 46px"></div></div></div><div>hint</div></div></div><div><button></button></div></div>';
+          document.body.appendChild(rich); await wait();
+          const richBox = rich.firstElementChild, richRow = richBox.firstElementChild.firstElementChild;
+          checks.richTagged = richBox.dataset.cpPart === 'composer' && richRow.dataset.cpPart === 'input-row' && getComputedStyle(richRow.lastElementChild).display === 'none'
+            && getComputedStyle(rich.querySelector('[data-prompt-editor]')).minHeight === '21px';
+          rich.remove(); await wait();
           checks.turnRails = document.getElementById('tail').dataset.cpIndent === 'tail' && ['rail', 'railView'].every((id) => document.getElementById(id).dataset.cpIndent === '')
             && document.getElementById('railView').hasAttribute('data-cp-indent-end') && !document.getElementById('rail').hasAttribute('data-cp-indent-end') && !turn.querySelector('#view[data-cp-indent], #wrap[data-cp-indent], #ts[data-cp-indent]');
           // Rows that mounted with the list don't animate; rows of a summary opened in place do, and so does a body opened in a row on screen.
@@ -171,7 +227,36 @@ __d(function(g,r,i,a,m,e,d){"use strict";Object.defineProperty(e,'__esModule',{v
           const badge = opened.querySelector('[data-testid="tool-call-badge"]');
           badge.insertAdjacentHTML('beforeend', '<div><div style="max-height: 400px;"><div><div id="sec"><div dir="auto">Details</div><div><div><div dir="auto">Limit</div><div dir="auto">3</div></div></div></div></div></div></div>'); await wait();
           checks.turnEnter = remounted && document.getElementById('railNew').hasAttribute('data-cp-enter') && badge.lastElementChild.hasAttribute('data-cp-enter') && document.getElementById('sec').dataset.cpPart === 'tool-section';
+          // Opened again with a plugin view on the rail and a view that lists steps, all mounted in the summary's own batch: by their first frame the
+          // same elements rise in as when the rule read the wrapper's inline style, and none shows before it does.
+          const chevron = summary.querySelector('[style]'); chevron.style.transform = 'rotate(0deg)'; await wait();
+          const view = (inside) => '<div data-history-row-id="v"><div><div><div style="display: contents;">' + inside + '</div></div></div></div>';
+          const risen = document.createElement('div');
+          risen.innerHTML = '<div data-history-row-id="v"><div><div><div data-testid="tool-call-badge" data-rises><div><button></button></div></div></div></div></div>'
+            + view('<div data-rises style="margin: 9px 0"></div>') + view('<div data-cp-turn-steps><div data-rises></div><div data-rises></div></div>');
+          const first3 = [...risen.children]; chevron.style.transform = 'rotate(90deg)'; turn.firstElementChild.after(...first3);
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          const inRows = (selector) => first3.flatMap((row) => [...row.querySelectorAll(selector)]);
+          const rises = inRows('*').filter((el) => getComputedStyle(el).animationName === 'cp-enter');
+          const byStyle = inRows(':is([data-cp-indent][data-cp-enter] > :not([style="display: contents;"]), [data-cp-indent][data-cp-enter] > [style="display: contents;"] > :not([data-cp-turn-steps]), [data-cp-indent][data-cp-enter] [data-cp-turn-steps] > *)');
+          const same = (one, other) => one.length === other.length && one.every((el, at) => el === other[at]);
+          checks.turnRise = same(rises, inRows('[data-rises]')) && same(rises, byStyle) && rises.every((el) => el.getAnimations().length === 1 && Number(getComputedStyle(el).opacity) < 1)
+            && getComputedStyle(inRows('[data-rises]')[1]).marginTop === '0px';
+          // Rules that stepped down from this inline style cost most of the restyling while the list scrolls.
+          checks.noStepFromStyle = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).every((rule) => !/\\[style="display: contents;"\\] >/.test(rule.selectorText ?? ''));
           turn.remove(); await wait();
+          // A row Paseo keeps off the rail between two rows on it: the row before is marked, and only a marked row can start the rule that drops its
+          // bottom margin. A :has starting at every history row costs a restyle around each row that mounts.
+          const offRail = document.createElement('section');
+          const railRow = (id) => '<div data-history-row-id="' + id + '"><div style="margin-bottom: 12px"><div><div data-testid="tool-call-badge"><div><button></button></div></div></div></div></div>';
+          offRail.innerHTML = railRow('k1') + '<div data-history-row-id="k2"><div style="margin-bottom: 12px"><div data-testid="user-message"></div></div></div>' + railRow('k3');
+          document.body.appendChild(offRail); await wait();
+          const margins = () => [...offRail.children].map((row) => getComputedStyle(row.firstElementChild).marginBottom).join();
+          const railMargins = offRail.children[1].hasAttribute('data-cp-on-rail') && offRail.children[0].hasAttribute('data-cp-before-rail') && margins() === '0px,0px,12px';
+          offRail.lastElementChild.remove(); await wait();
+          const everyRow = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).filter((rule) => rule.selectorText?.includes('[data-history-row-id]:has('));
+          checks.rowBeforeRail = railMargins && margins() === '12px,12px' && everyRow.length === 0;
+          offRail.remove(); await wait(); checks.observerSettles &&= !capped; batches = 0;
           // Paseo 0.16's turn footer: turn-footer > slot > row of [actions (copy, fork), timing label]; the footer row and its gap are tagged from it.
           const foot = document.createElement('div');
           foot.innerHTML = '<div><div><div data-testid="assistant-message"></div></div><div data-testid="turn-footer" id="tf"><div><div id="fr"><div><button aria-label="Copy turn"></button><div><button data-testid="assistant-fork-menu-trigger"></button></div></div><button><div>4s</div></button></div></div></div></div>';
@@ -218,6 +303,14 @@ __d(function(g,r,i,a,m,e,d){"use strict";Object.defineProperty(e,'__esModule',{v
           checks.fileRowsStayCompact = fileFixture.firstElementChild.getBoundingClientRect().height === 26;
           checks.fileContextMenuKeepsHeight = fileFixture.querySelector('[data-menu-surface]').getBoundingClientRect().height === 52;
           checks.fileContextMenuBackdropKeepsHeight = fileFixture.lastElementChild.getBoundingClientRect().height === 80;
+          // Paseo 0.23 draws the line beside each sidebar as its own element, and since 0.22 clips the sidebar one box deeper, which cut the handle off the floating gap.
+          document.documentElement.setAttribute('data-cp-rt-window', 'floating');
+          const dock = document.createElement('div');
+          dock.innerHTML = '<div data-testid="leading-region-slot"><div style="overflow:hidden"><div style="overflow:hidden"><div><div><div><div data-testid="sidebar-footer"></div></div><div data-testid="dock-divider-right" style="background:red"></div><div data-testid="left-sidebar-resize-handle"></div></div></div></div></div></div><div data-testid="dock-divider-left" style="background:red"></div>';
+          document.body.appendChild(dock); await wait();
+          checks.noDockDividers = [...dock.querySelectorAll('[data-testid^="dock-divider"]')].every((el) => getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)');
+          checks.sidebarHandleUnclipped = [...dock.querySelectorAll('[style="overflow:hidden"]')].every((el) => getComputedStyle(el).overflow === 'visible') && dock.firstElementChild.getAttribute('data-cp-win') === 'left-col';
+          dock.remove();
           fileFixture.remove(); document.documentElement.removeAttribute('data-cp-rt-window'); await wait();
           // Floating frames a workspace's pane, the header's grandparent from Paseo 0.16, and clears the frame an older copy left on the header's wrapper.
           const deck = document.createElement('div');
@@ -226,6 +319,14 @@ __d(function(g,r,i,a,m,e,d){"use strict";Object.defineProperty(e,'__esModule',{v
           load('web/window').tagWindow([deck]);
           const winPane = document.getElementById('winPane');
           checks.floatingPanel = winPane.getAttribute('data-cp-win') === 'panel' && !winPane.hasAttribute('data-cp-win-bg') && !document.getElementById('winWrap').hasAttribute('data-cp-win');
+          // Paseo 0.23 draws an opening workspace's header in a slot above the body, then moves it into the pane: the frame goes on the column, then the pane, and none stays behind.
+          deck.innerHTML = '<div data-testid="workspace-deck-entry-x"><div><div id="winCol"><div><div><div data-testid="composer-dock-header"><div style="border-bottom: 1px solid red">Header</div></div></div></div><div><div id="winLate"><div id="winMain"><div>Chat</div></div></div></div></div></div></div>';
+          load('web/window').tagWindow([deck]);
+          const panels = () => Array.from(deck.querySelectorAll('[data-cp-win="panel"]')).map((el) => el.id).join();
+          const opening = panels(), header = deck.querySelector('[data-testid="composer-dock-header"]');
+          document.getElementById('winMain').prepend(header);
+          load('web/window').tagWindow([header]);
+          checks.floatingOpeningWorkspace = opening === 'winCol' && panels() === 'winLate';
           // The Explorer toggle's desktop titlebar slot (absolute, pointer-events none) is tagged; the plain toggle inside an open Explorer is not.
           const toggles = document.createElement('div');
           toggles.innerHTML = '<div id="tbSlot" style="position:absolute;pointer-events:none;top:0;right:4px;height:40px"><button data-testid="workspace-explorer-toggle">x</button></div><div id="tbOpen"><button data-testid="workspace-explorer-toggle">x</button></div>';
@@ -360,6 +461,85 @@ __d(function(g,r,i,a,m,e,d){"use strict";Object.defineProperty(e,'__esModule',{v
           document.execCommand = exec;
           checks.selectionCopyFailure = textDenied === 'Copy failed. Try again.' && mdFalse === textDenied && textOk === 'Copied' && copied[0] === 'Text' && copyMenu.isConnected;
           uncopy(); getSelection().removeAllRanges();
+          // The composer's images: Paseo 0.22 redraws every chip at each step between one and two, and folds them (no testIDs) behind a summary.
+          const composerRoot = document.createElement('div'); composerRoot.dataset.testid = 'message-input-root';
+          composerRoot.innerHTML = '<div id="tray"></div><textarea></textarea>'; document.body.appendChild(composerRoot);
+          const area = composerRoot.querySelector('textarea'); const tray = composerRoot.querySelector('#tray');
+          const mentions = load('web/composer-mentions');
+          load('shared/composer').mentionRank = () => 0; // needs the plugin SDK, so it isn't among the sources
+          const unmention = mentions.composerMentions({ on: () => true, search: async () => ({}), pick() {}, stash() {} });
+          const unbridge = mentions.bridgeComposer(area, { setPrompt: (text) => { area.value = text; } });
+          const drawChips = (keys, folded) => {
+            const line = document.createElement('div'); line.dataset.testid = 'attachment-line';
+            line.innerHTML = '<div aria-hidden="' + !!folded + '"></div>' + (folded ? '<div data-testid="attachment-summary"></div>' : '');
+            for (const key of keys) {
+              const kind = key.split(':')[0]; const chip = document.createElement('div'); chip.innerHTML = '<div role="button"></div><div role="button"></div>';
+              if (!folded) chip.dataset.testid = 'composer-' + kind + '-attachment-pill';
+              chip.__reactFiber$t = { memoizedProps: {}, return: { memoizedProps: { entry: { key, kind: { type: kind } } } } };
+              chip.lastElementChild.onclick = () => drawChips(keys.filter((k) => k !== key), folded);
+              line.firstElementChild.appendChild(chip);
+            }
+            tray.replaceChildren(...(keys.length ? [line] : []));
+          };
+          drawChips(['image:a']); await wait(); area.value = '[#1 x.png] and [#2 x.png]';
+          drawChips(['image:a', 'image:b']); await wait();
+          checks.imageRefsKeptOnAdd = area.value === '[#1 x.png] and [#2 x.png]' && mentions.composerImageCount(area) === 2;
+          drawChips(['image:b']); await wait();
+          checks.imageRefsRenumbered = area.value === 'and [#1 x.png]';
+          drawChips(['image:a', 'image:b', 'image:c', 'file:d'], true); await wait(); area.value = '[#1 a.png] [#2 b.png] [#3 c.png]';
+          checks.foldedImagesCounted = mentions.composerImageCount(area) === 3;
+          drawChips(['image:a', 'image:c', 'file:d'], true); await wait();
+          checks.foldedRemovalRenumbers = area.value === '[#1 a.png] [#2 c.png]';
+          await mentions.removeComposerImages(area);
+          // Paseo 0.22.5's rich text input: a paragraph per line, and pills that stand for their source text.
+          const editor = document.createElement('div'); editor.contentEditable = 'true'; editor.setAttribute('data-prompt-editor', '');
+          editor.innerHTML = '<p>one</p><p><span data-token-source="@&quot;a b.ts&quot;" contenteditable="false">b.ts</span> [#1 a.png] [#2 b.png] @lu</p>';
+          const richRoot = document.createElement('div'); richRoot.dataset.testid = 'message-input-root';
+          richRoot.innerHTML = '<div id="host"></div><div id="richTray"></div>';
+          richRoot.querySelector('#host').appendChild(editor); document.body.appendChild(richRoot); await wait();
+          const richText = 'one\\n@"a b.ts" [#1 a.png] [#2 b.png] @lu'; let prompt = richText; const asked = []; let picked;
+          const unrich = mentions.composerMentions({ on: () => true, search: async (query) => (asked.push(query), { agents: [{ id: 'l', title: 'Luna' }], models: [] }), pick: (pick) => (picked = pick), stash() {} });
+          const unbridgeRich = mentions.bridgeComposer(editor, { setPrompt: (text) => { prompt = text; } });
+          const caret = (node, at) => { getSelection().collapse(node, at); editor.dispatchEvent(new InputEvent('input', { bubbles: true })); };
+          editor.focus(); caret(editor.lastElementChild.lastChild, editor.lastElementChild.lastChild.length); await wait(300);
+          editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+          caret(editor.lastElementChild, 1); await wait(300);
+          checks.richMention = asked.join() === 'lu' && picked?.item.id === 'l' && richText.slice(picked.start, picked.end) === '@lu' && picked.end === richText.length;
+          const richPills = (n) => { document.getElementById('richTray').innerHTML = Array(n).fill('<div data-testid="attachment-line"><div data-testid="composer-image-attachment-pill"></div></div>').join(''); };
+          richPills(2); await wait(); document.getElementById('richTray').firstElementChild.remove(); await wait();
+          checks.richRefsRenumbered = prompt === 'one\\n@"a b.ts" [#1 b.png] @lu';
+          let pastedFiles = 0; editor.addEventListener('paste', (e) => { pastedFiles = e.clipboardData.files.length; richPills(1 + pastedFiles); });
+          checks.richImagesAdded = (await mentions.addComposerImages(editor, [{ name: 'a.png', type: 'image/png', data: btoa('x') }])) && pastedFiles === 1;
+          unbridgeRich(); unrich(); richRoot.remove(); await wait();
+          checks.foldedImagesRemoved = mentions.composerImageCount(area) === 0 && tray.querySelectorAll('[role="button"]').length === 2;
+          // The provider rail lists what Paseo's own rail offers, even a provider the snapshot lacks, and a refresh keeps its buttons, so a press under way isn't lost.
+          const picker = load('web/model-picker');
+          const pickerPop = document.createElement('div'); pickerPop.dataset.testid = 'combobox-desktop-container';
+          pickerPop.innerHTML = '<div><div data-testid="model-picker"><div><input data-testid="model-search-input"></div><div><div data-testid="model-picker-rail"><div data-testid="model-picker-rail-profiles"></div><div data-testid="model-provider-claude"></div><div data-testid="model-provider-codex"></div><div data-testid="model-provider-work">Work</div></div><div data-testid="model-picker-list"><div><div>Claude</div><div data-testid="selector-header-settings-claude"></div></div><div data-testid="model-picker-model-list"></div></div></div></div></div>';
+          document.body.prepend(pickerPop);
+          const setRail = (codex) => picker.setRailProviders([['claude', 'ready'], ['codex', codex], ['copilot', 'unavailable']].map(([id, status]) => ({ id, label: id, status, models: [] })));
+          setRail('loading');
+          picker.decoratePopovers([pickerPop]);
+          const railItems = () => [...pickerPop.querySelectorAll('[data-cp-provider]')];
+          checks.railListsPickable = railItems().map((el) => el.dataset.cpProvider).join() === 'profiles,claude,codex,work' && railItems()[3].textContent === 'Work' && railItems().every((el) => !el.hasAttribute('aria-disabled'));
+          const codexItem = railItems()[2]; const wasLoading = !!codexItem.querySelector('[data-cp-status="loading"]');
+          setRail('ready');
+          checks.railKeepsButtons = wasLoading && railItems()[2] === codexItem && !codexItem.querySelector('[data-cp-status]');
+          pickerPop.remove();
+          const modeSheet = document.createElement('div'); modeSheet.innerHTML = '<div data-testid="agent-controls-settings-list"><div><div data-testid="mode-control"></div></div></div><div data-testid="mode-control"></div>';
+          const { CHIP } = load('web/selectors');
+          checks.modeListIsNoChip = modeSheet.querySelectorAll(CHIP).length === 1 && modeSheet.lastElementChild.matches(CHIP);
+          // File chips stay trimmed to cap height even when the surrounding paragraph has a fixed pixel line-height (nativeStyle: "paseo").
+          const unfiles = web.fileChips();
+          const chipHost = document.createElement('div'); chipHost.dataset.testid = 'assistant-message';
+          chipHost.innerHTML = '<p style="font-size:15px;line-height:26px"><a id="chipA" href="#">evidence-report.md</a></p>';
+          document.body.appendChild(chipHost); await wait();
+          const chipA = document.getElementById('chipA');
+          const chipBox = chipA.getBoundingClientRect();
+          const chipBeforeH = parseFloat(getComputedStyle(chipA, '::before').height);
+          checks.fileChipIgnoresParentLineHeight = chipA.dataset.cpFile === 'evidence-report.md' && getComputedStyle(chipA).lineHeight === '0px' && Math.abs(chipBox.height - (chipBeforeH + 6)) < 1;
+          unfiles(); chipHost.remove(); await wait();
+          unbridge(); unmention(); composerRoot.remove();
           document.title = JSON.stringify({ checks, errors });
         })().catch((error) => { document.title = JSON.stringify({ error: error.stack, checks }); }).finally(() => fetch('/done'));
       </script></body></html>`;
@@ -372,19 +552,20 @@ __d(function(g,r,i,a,m,e,d){"use strict";Object.defineProperty(e,'__esModule',{v
       const [mermaidPart, ...appPart] = bundle.split("\n");
       if (request.url === "/bundle.js") { response.end([`e.loadAsync("/_expo/static/js/web/${CHUNK}");`, ...appPart].join("\n")); return; }
       if (request.url === `/_expo/static/js/web/${CHUNK}`) { response.end(mermaidPart); return; }
-      response.setHeader("Content-Type", "text/html"); response.end(html);
+      response.setHeader("Content-Type", "text/html; charset=utf-8"); response.end(html);
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const result = await promisify(execFile)(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run", "--disable-background-networking", `--user-data-dir=${join(temp, "chrome")}`, "--dump-dom", `http://127.0.0.1:${server.address().port}`], { encoding: "utf8", timeout: 20000, maxBuffer: 8 * 1024 * 1024 });
+    const result = await promisify(execFile)(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run", "--disable-background-networking", `--user-data-dir=${join(temp, "chrome")}`, "--dump-dom", `http://127.0.0.1:${server.address().port}`], { encoding: "utf8", timeout: 60000, maxBuffer: 8 * 1024 * 1024 });
     const title = /<title>([\s\S]*?)<\/title>/.exec(result.stdout)?.[1];
     assert.notEqual(title, "pending", "browser test did not finish");
     const report = JSON.parse(title.replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">"));
     assert.equal(report.error, undefined, report.error);
     assert.deepEqual(report.errors, []);
     for (const [check, passed] of Object.entries(report.checks)) assert.equal(passed, true, check);
-    assert.equal(Object.keys(report.checks).length, 47);
+    assert.equal(Object.keys(report.checks).length, 75);
   } finally {
     server?.closeAllConnections(); server?.close();
-    rmSync(temp, { recursive: true, force: true });
+    // Chrome's helpers may still write to the profile after a timeout kills it; without retries that error hid the timeout.
+    rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });

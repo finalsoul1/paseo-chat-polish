@@ -18,7 +18,9 @@ const PARTS: Array<[string, (el: DomElement) => DomElement | null | undefined, s
   // Tagged only where that nesting is found, so older layouts keep theirs.
   ['[data-testid="sidebar-footer"]', (el) => clipAt(el, 3), "left-clip"],
   ['[data-testid="sidebar-footer"]', (el) => clipAt(el, 4), "left-clip"],
-  ['[data-testid="sidebar-footer"]', (el) => (clipAt(el, 3) ? up(el, 5) : null), "left-col"],
+  // Paseo 0.22 nests them one deeper, and names the column.
+  ['[data-testid="sidebar-footer"]', (el) => clipAt(el, 5), "left-clip"],
+  ['[data-testid="sidebar-footer"]', (el) => el.closest('[data-testid="leading-region-slot"]') ?? (clipAt(el, 3) ? up(el, 5) : null), "left-col"],
   // The block of New workspace, History, Search… with the rule under it (Paseo 0.20 draws them as labelled rows).
   ['[data-testid="sidebar-global-new-workspace"]', (el) => (el.textContent?.trim() ? el.parentElement?.parentElement?.parentElement : null), "nav"],
   // Paseo 0.21 moves Search and New workspace into the sidebar's top bar as icon buttons, on the window buttons' line.
@@ -68,6 +70,17 @@ function findRow(panel: DomElement) {
   // A plugin screen (the dashboard) wraps its panel in a display: contents div, which can't take padding.
   else while (row && getComputedStyle(row).display === "contents") row = row.parentElement;
   return row;
+}
+
+/** The main area a header sits on: its parent, or on a workspace the pane above that (Paseo 0.16 wraps the header and tab row). */
+function panelOf(header: DomElement) {
+  const deck = header.closest(DECK);
+  if (!deck) return header.parentElement;
+  // While a workspace opens, Paseo 0.23 draws the header in a slot of its own above the body, then moves it into the pane. Framing the
+  // slot left an empty frame there that pushed the pane down, so take the column that holds both.
+  let el = header.parentElement;
+  while (el && el !== deck && el.children.length === 1) el = el.parentElement;
+  return el && el !== deck && el !== header.parentElement ? el : header.parentElement?.parentElement;
 }
 
 function setRow(panel: DomElement, row: DomElement | null) {
@@ -154,8 +167,9 @@ export const realignWindowButtons = () => void (buttonShift && sendButtonOffset(
 function tagChrome(roots: DomElement[], style: string) {
   // Reads: the header row, the shell layers behind a new panel (floating only), the rows that take the right inset.
   const writes: Array<() => void> = [];
-  // The main area: the header's wrapper and the panes under it, on a workspace and in Settings (both draw composer-dock-header).
-  for (const header of within(roots, '[data-testid="composer-dock-header"]')) {
+  // The main area: the header's wrapper and the panes under it, on a workspace and in Settings (both draw composer-dock-header), and on
+  // New workspace (the same header under its own testID).
+  for (const header of within(roots, '[data-testid="composer-dock-header"], [data-testid="new-workspace-header"]')) {
     // The header row is the first descendant with a bottom rule; found by style since its contents differ (no menu button in the desktop app).
     // Paseo 0.20 puts Electron's absolute drag overlay and resizer before the row, so the walk skips absolute children.
     for (let el = inFlowChild(header); el && el.getAttribute(WIN) !== "header"; el = inFlowChild(el))
@@ -166,8 +180,7 @@ function tagChrome(roots: DomElement[], style: string) {
         writes.push(() => (set(row, WIN, "header"), empty ? row.setAttribute("data-cp-empty", "") : row.removeAttribute("data-cp-empty")));
         break;
       }
-    // On a workspace, Paseo 0.16 wraps the header and tab row in a measuring view (AdaptiveWorkspaceChrome); the pane is above it.
-    const panel = header.closest(DECK) ? header.parentElement?.parentElement : header.parentElement;
+    const panel = panelOf(header);
     if (!panel) continue;
     // Floating shows the window color around the panel, so the shell layers that paint behind it are tagged too.
     if (style === "floating" && !walked.has(panel)) {
@@ -233,7 +246,6 @@ const TREE_NAMES = ['[data-testid^="diff-tree-file-"][data-testid$="-name"]', '[
 const ROW_HEIGHTS = ['[data-testid^="diff-tree-file-"][data-testid$="-toggle"]', '[data-testid^="diff-folder-"][data-testid$="-toggle"]', '[data-testid^="file-explorer-row-"][tabindex]:not([data-testid*="-context-menu"])', '[data-testid^="file-filter-row-"][tabindex]'];
 const LEFT_HANDLE = '[data-testid="left-sidebar-resize-handle"]';
 const EXPLORER_HANDLE = '[data-testid="workspace-explorer-sidebar-resize-handle"]';
-const EXPLORER_HIT = `${EXPLORER_HANDLE} > [role="separator"]`;
 const EXPLORER_HIGHLIGHT = '[data-testid="workspace-explorer-sidebar-resize-handle-highlight"]';
 
 export const WINDOW_CSS = `
@@ -317,8 +329,8 @@ ${W} [data-cp-fs="M"] { --cp-fs: var(--colors-status-warning); }
 ${W} [data-cp-fs="D"] { --cp-fs: var(--colors-status-danger); }
 
 /* No vertical lines between the sidebars and the main area. Light flat themes keep one hairline, since their background step is faint. */
-${W} ${EXPLORER_HANDLE} { background-color: transparent !important; }
-${FLAT}${LIGHT} ${EXPLORER_HANDLE} { background-color: var(--colors-border) !important; }
+${each(W, [EXPLORER_HANDLE, '[data-testid="dock-divider-left"]', '[data-testid="dock-divider-right"]'])} { background-color: transparent !important; }
+${each(FLAT + LIGHT, [`${EXPLORER_HANDLE}:not([role])`, '[data-testid="dock-divider-left"]'])} { background-color: var(--colors-border) !important; }
 
 /* Floating: the left sidebar and the row of main area and Explorer are two panels inset from an accent-tinted window, like VS Code's.
    The main area and the Explorer share one panel, split by the Explorer's resize handle drawn as a hairline. */
@@ -344,9 +356,12 @@ ${FLOAT} [data-testid="sidebar-nav-scroll"] { margin-top: var(--cp-w-topbar-shif
    hover or while dragging. The Explorer's is Paseo's own highlight (3px, on hover and drag), thinned and moved into the gap. */
 ${W} ${LEFT_HANDLE}::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; background-color: var(--colors-accent); opacity: 0; transition: opacity 150ms ease-out; pointer-events: none; }
 ${W} ${LEFT_HANDLE}:is(:hover, :active)::after { opacity: 1; }
+${FLAT} ${LEFT_HANDLE}::after { left: auto; right: 0; }
+/* Paseo's own gray line beside it. */
+${W} [data-testid="left-sidebar-resize-handle-highlight"] { display: none !important; }
 ${W} [${WIN}="left-wrap"], ${W} [${WIN}="left-col"] { z-index: 1 !important; }/* The sidebar unmounts when closed and slides out to the window's left edge, so nothing spills where these stop clipping. */
 ${W} [${WIN}="left-clip"] { overflow: visible !important; }
 ${FLOAT} ${LEFT_HANDLE} { right: -9px !important; width: 10px !important; }
-${W} ${EXPLORER_HIGHLIGHT} { width: 2px !important; left: 0 !important; }
+${W} ${EXPLORER_HIGHLIGHT} { width: 2px !important; left: 0 !important; background-color: var(--colors-accent) !important; }
 @media (prefers-reduced-motion: reduce) { ${W} ${LEFT_HANDLE}::after { transition: none; } }
 `;

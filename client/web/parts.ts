@@ -2,7 +2,7 @@
 import { tagContextCard } from "./context-card";
 import { within, type ComputedStyle, type DomElement, type ResizeObserverClass, type WebDocument } from "./dom";
 import { rowIconMask } from "./icons";
-import { ACTION, BG_PANEL, CHIP, CTX, PERMISSION, PLAN, PRIMARY, ROW, ROW_HEAD, ROW_ICON, SECONDARY, SETTINGS_PANE, SLASH, SLASH_GLIDE_MS, SURFACE, USAGE, WORKING_BOX } from "./selectors";
+import { ACTION, BG_PANEL, CHIP, CTX, MODAL, PERMISSION, PLAN, PRIMARY, ROW, ROW_HEAD, ROW_ICON, SECONDARY, SETTINGS_PANE, SLASH, SLASH_GLIDE_MS, SURFACE, USAGE, WORKING_BOX } from "./selectors";
 
 declare const document: WebDocument;
 declare function getComputedStyle(el: DomElement): ComputedStyle;
@@ -41,15 +41,15 @@ const PARTS: Array<[string, (el: DomElement) => DomElement | null | undefined, s
   // Paseo 0.19: a list item of the queue list above the composer, in the same chat-rail lane as the input. Found by structure, not by its
   // localized labels, and an agent's queued message has no Edit button.
   ['ul[role="list"] > li[role="listitem"]', (el) => (el.closest("[data-chat-rail-lane]")?.querySelector('[data-testid="message-input-root"]') ? el : null), "queued"],
-  // The composer's box: the textarea's nearest ancestor whose last child is the toolbar. Its depth differs by version (0.12 added
+  // The composer's box: the input's (a textarea; from Paseo 0.22.5 a rich text editor) nearest ancestor whose last child is the toolbar. Its depth differs by version (0.12 added
   // wrappers above and below it), and the attach button is missing in terminal mode, so neither works as a fixed anchor.
-  ['[data-testid="message-input-root"] textarea', (el) => {
+  ['[data-testid="message-input-root"] :is(textarea, [data-prompt-editor])', (el) => {
     for (let child = el, box = el.parentElement; box && box.getAttribute("data-testid") !== "message-input-root"; child = box, box = box.parentElement) {
       if (box.lastElementChild !== child && box.lastElementChild?.querySelector("button")) return box;
     }
   }, "composer"],
-  // The row holding the textarea and, while it's empty and unfocused, the "⌘L to focus" hint.
-  ['[data-testid="message-input-root"] textarea', (el) => el.parentElement?.parentElement, "input-row"],
+  // The row holding the input and, while it's empty and unfocused, the "⌘L to focus" hint. The editor has one more box around it.
+  ['[data-testid="message-input-root"] :is(textarea, [data-prompt-editor])', (el) => (el.matches("textarea") ? el : el.parentElement)?.parentElement?.parentElement, "input-row"],
   [PRIMARY, (el) => el, "primary"],
   [SECONDARY, (el) => el, "secondary"],
   [ACTION, (el) => actionAs(el, "primary"), "primary"],
@@ -85,9 +85,10 @@ const PARTS: Array<[string, (el: DomElement) => DomElement | null | undefined, s
   ['[data-cp-part="usage-limits"] > div', (el) => el, "limit-body"],
   ['[data-cp-part="limit-body"] > div', (el) => (el.children.length === 1 && !el.firstElementChild?.firstElementChild && !el.textContent ? el : null), "limit-bar"],
   ['[data-testid^="model-row-"] > div > div:nth-child(2)', (el) => el, "model-text"],
-  // Paseo's Add project and Usage modals (0.17): the dialog, its header (the title's row) and footer, then their controls.
-  ['[data-testid="add-project-flow-title"], [data-testid="usage-modal-title"]', (el) => el.closest('[role="dialog"]'), "dialog"],
-  ['[data-testid="add-project-flow-title"], [data-testid="usage-modal-title"]', (el) => el.parentElement?.parentElement?.parentElement, "dialog-head"],
+  // Paseo's modals (a picker's popover is a dialog too, with a testID): the card and its header, the first child when it's ruled off
+  // (a modal without a title has none). Then Add project's footer and controls (0.17).
+  [MODAL, (el) => el, "dialog"],
+  [`${MODAL} > div:first-child`, (el) => (parseFloat(getComputedStyle(el).borderBottomWidth) > 0 ? el : null), "dialog-head"],
   ['[data-testid="add-project-flow-submit"]', (el) => el.parentElement, "dialog-foot"],
   ['[data-testid="add-project-flow-submit"]', (el) => el, "primary"],
   ['[data-testid="add-project-flow-browse"]', (el) => el, "secondary"],
@@ -328,7 +329,9 @@ export function tagParts(roots: DomElement[]) {
   for (const svg of within(roots, `${ROW_ICON} svg`)) {
     const slot = svg.closest(ROW_ICON);
     if (!slot) continue;
-    const chevron = !!svg.querySelector('path[d="m9 18 6-6-6-6"]');
+    // Open, it is that chevron turned 90°, or from Paseo 0.22.5 a chevron down.
+    const down = !!svg.querySelector('path[d="m6 9 6 6 6-6"]');
+    const chevron = down || !!svg.querySelector('path[d="m9 18 6-6-6-6"]');
     if (chevron) slot.setAttribute("data-cp-chev", "");
     else {
       slot.removeAttribute("data-cp-chev");
@@ -338,7 +341,7 @@ export function tagParts(roots: DomElement[]) {
     // and the faded rule would keep it faded while open; this tag is the only open mark it has (Paseo sets no aria-expanded).
     const row = slot.closest(ROW);
     if (!row) continue;
-    if (chevron && slot.querySelector('[style*="rotate(90deg)"]')) {
+    if (down || (chevron && slot.querySelector('[style*="rotate(90deg)"]'))) {
       // A summary already on screen that opens now, not one the list remounts open while scrolling: its rows may rise in.
       if (!row.hasAttribute("data-cp-open") && row.matches(SUMMARY) && !mountedWith(roots, row)) (turnOpenedAt = Date.now()), (entering = 0);
       row.setAttribute("data-cp-open", "");
@@ -357,6 +360,9 @@ export function tagParts(roots: DomElement[]) {
       el.style.setProperty("--cp-enter-delay", `${Math.min(entering++, 5) * 15}ms`);
     }
   }
+  // A plugin view's wrapper on the rail, marked here for the CSS: rules that stepped down from its inline style cost most of the restyling
+  // while the list scrolls.
+  for (const view of within(roots, '[data-cp-indent] > [style="display: contents;"]')) view.setAttribute("data-cp-view", "");
   // Command Center fills its keyboard row with surfaceSelected, derived from surface0: on the panel the restyle lifts, it all but vanishes.
   // Marked by that fill (Paseo sets no attribute for it) so the CSS can light it a step up.
   for (const row of within(roots, '[data-testid="command-center-panel"] button:not([data-testid^="command-center-tab-"])')) {
@@ -393,6 +399,7 @@ export function tagParts(roots: DomElement[]) {
     if (!row || row.hasAttribute("data-cp-merged-away") || row.querySelector(":scope > div > [data-cp-indent]")) return;
     const between = onRail(visible(row.previousElementSibling, "previousElementSibling")) && !!railOf(visible(row.nextElementSibling, "nextElementSibling"));
     between ? row.setAttribute("data-cp-on-rail", "") : row.removeAttribute("data-cp-on-rail");
+    if (between) row.previousElementSibling?.setAttribute("data-cp-before-rail", ""); // only where the CSS looks; its :has decides
   };
   const markEnd = (row: DomElement | null | undefined) => {
     const rail = railOf(row), next = visible(row?.nextElementSibling, "nextElementSibling");

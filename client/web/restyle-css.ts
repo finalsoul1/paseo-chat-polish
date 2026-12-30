@@ -1,6 +1,6 @@
 // The Chat Polish design for what Paseo draws itself: chat chrome, composer, cards, popovers, tool rows and markdown.
 import { icon } from "./icons";
-import { BUBBLE, CHIP, CODE_BLOCK, CTX, CTX_HEAD, LANG, LIMIT, MD, MERMAID_SOURCE, MSG, DOC_MD, PERMISSION, PLAN, QUESTION, ROW, ROW_HEAD, ROW_ICON, SLASH, SLASH_GLIDE_MS, SURFACE, IN_SURFACE, LISTBOX, TAG, TRACK_PANEL, USAGE, WORKING_BOX } from "./selectors";
+import { BUBBLE, CHIP, CODE_BLOCK, CTX, CTX_HEAD, LANG, LIMIT, MD, MERMAID_SOURCE, MSG, DOC_MD, PERMISSION, PLAN, POP, QUESTION, ROW, ROW_HEAD, ROW_ICON, SLASH, SLASH_GLIDE_MS, SURFACE, IN_SURFACE, LISTBOX, TAG, TRACK_PANEL, USAGE, WORKING_BOX } from "./selectors";
 
 // Values come from CSS variables set by setNativeColors (restyle.ts), so a theme switch restyles without re-tagging.
 
@@ -197,12 +197,16 @@ ${MENU_PICKER} > div:nth-child(2) :is(button, [role="option"]) { min-height: 28p
 [data-testid="combobox-desktop-container"]:not([${TAG}="models"]) button { border-radius: 7px !important; }
 /* Paseo 0.20 options: where squircles draw, IN_SURFACE's 16px (20px card - 4px inset) wins, as for 0.19's option rows. */
 @supports not (corner-shape: squircle) { [data-testid="combobox-desktop-container"]:not([${TAG}="models"]) [role="option"] { border-radius: 7px !important; } }
-:is(:is(${MENU_PICKER} > div:nth-child(2) :is(button, [role="option"]), [data-cp-part="menu"] [role="menuitem"]) > div:nth-child(2), [data-testid="command-center-panel"] button > div > div:first-child > div:nth-child(2)) > :first-child { font-size: 13px !important; font-weight: 500 !important; }
+/* An item's label: the first line of its text, which comes after its icon or, without one, first. Command Center nests some a level deeper. */
+:is(:is(${MENU_PICKER} > div:nth-child(2) :is(button, [role="option"]), [data-cp-part="menu"] [role="menuitem"]) > div:nth-child(-n+2), [data-testid="command-center-panel"] button > div > div:first-child > div:nth-child(2)) > :first-child,
+[data-testid="command-center-panel"] button > div > div:first-child > div:nth-child(2) > :first-child > [dir]:first-child { font-size: 13px !important; font-weight: 500 !important; }
+/* The current value at the end of an item that opens a submenu. */
+[data-cp-part="menu"] [role="menuitem"] > div:nth-child(2) > :first-child > [dir] { font-size: 13px !important; }
 
 /* The sidebar's host picker draws its own rows (a combobox with children, not options): the menus' 28px rows, 13px/500 labels, 4px insets. */
 [data-testid="combobox-desktop-container"]:not([${TAG}]):has([data-testid="sidebar-host-add"]) > div:first-child > div { padding: 4px 0 !important; }
 :is([data-testid^="sidebar-host-row-"], [data-testid="sidebar-host-add"]) { min-height: 28px !important; padding: 4px 8px !important; margin: 0 4px !important; }
-:is([data-testid^="sidebar-host-row-"], [data-testid="sidebar-host-add"]) > div:nth-child(2) > :first-child { font-size: 13px !important; font-weight: 500 !important; }
+:is([data-testid^="sidebar-host-row-"] > div:nth-child(2) > :first-child > [dir], [data-testid="sidebar-host-add"] > [dir]) { font-size: 13px !important; font-weight: 500 !important; }
 
 
 /* Paseo 0.18.2 lights the composer's frame a bright grey (surface4) on hover and focus; it steps from the outline to the border color instead. */
@@ -213,10 +217,19 @@ ${MENU_PICKER} > div:nth-child(2) :is(button, [role="option"]) { min-height: 28p
 [data-cp-part="composer"] { border-radius: 12px !important; padding: 14px 10px 10px 16px !important; gap: 20px !important; }
 @supports (corner-shape: squircle) { [data-cp-part="composer"] { border-radius: 28px !important; corner-shape: squircle; } }
 /* The composer's attachments (images, issues and PRs, files) take a softer corner than Paseo's 6px, in step with the composer's. */
-:is([data-testid^="composer-"][data-testid$="-attachment-pill"], [data-testid="composer-pending-file-attachment"]) { border-radius: 10px !important; border-color: var(--cp-rule) !important; }
+:is([data-testid^="composer-"][data-testid$="-attachment-pill"], [data-testid="composer-pending-file-attachment"], [data-testid="attachment-summary"]) { border-radius: 10px !important; border-color: var(--cp-rule) !important; }
 [data-testid^="composer-"][data-testid$="-attachment-pill"]:hover { border-color: var(--colors-border) !important; }
-@supports (corner-shape: squircle) { :is([data-testid^="composer-"][data-testid$="-attachment-pill"], [data-testid="composer-pending-file-attachment"]) { border-radius: 20px !important; corner-shape: squircle; } }
-/* Each pill's remove button (the button right after it) sits on its top-right corner, smaller, instead of over the top-left one. */
+@supports (corner-shape: squircle) { :is([data-testid^="composer-"][data-testid$="-attachment-pill"], [data-testid="composer-pending-file-attachment"], [data-testid="attachment-summary"]) { border-radius: 20px !important; corner-shape: squircle; } }
+/* Paseo 0.22's chips light their halves when pressed; keep that inside the rounder corners. */
+[data-testid="attachment-line"] [data-testid$="-attachment-pill"] { overflow: hidden !important; }
+/* The list its summary opens: two-line rows like the menus' items (13px/500 labels, 4px insets, no rules), no wider than it needs. */
+${POP}:has([data-testid="attachment-list"]) { min-width: 0 !important; max-width: 400px !important; }
+${MENU_PICKER}:has([data-testid="attachment-list"]) > div:first-child > div { padding: 4px 0 !important; }
+[data-testid="attachment-list"] > div { min-height: 0 !important; margin: 0 4px !important; border-top-width: 0 !important; }
+[data-testid="attachment-list"] > div > [role="button"]:first-child { min-height: 44px !important; padding: 4px 8px !important; gap: 10px !important; }
+[data-testid="attachment-list"] > div > [role="button"]:first-child > div:nth-child(2) > :first-child { font-size: 13px !important; font-weight: 500 !important; }
+[data-testid="attachment-list"] > div > [role="button"]:nth-child(2) { width: 28px !important; height: 28px !important; margin: 0 4px !important; }
+/* Up to Paseo 0.21 each pill's remove button (the button right after it) sits on its top-right corner, smaller, instead of over the top-left one. */
 [data-testid^="composer-"][data-testid$="-attachment-pill"] + [role="button"] { top: -6px !important; left: auto !important; right: -6px !important; width: 20px !important; height: 20px !important; border-radius: 10px !important; }
 /* Fullscreen reuses the same box (from 0.17 with its toolbar hidden, not unmounted); Paseo gives it no padding there, so drop the card's. */
 [data-testid="composer-fullscreen"] [data-cp-part="composer"] { padding: 0 !important; gap: 0 !important; border-radius: 0 !important; }
@@ -224,6 +237,7 @@ ${MENU_PICKER} > div:nth-child(2) :is(button, [role="option"]) { min-height: 28p
 /* Paseo pulls the toolbar 6px past both sides; keep it on the left (the + lines up with the text) but not the right, so Send sits as far from the edge as from the bottom. */
 [data-cp-part="composer"] > div:last-child { margin-right: 0 !important; }
 [data-testid="message-input-root"] textarea { field-sizing: content !important; height: auto !important; min-height: 21px !important; }
+[data-testid="message-input-root"] [data-prompt-editor] { min-height: 21px !important; padding-right: 0 !important; }
 [data-cp-part="input-extra"] { display: none !important; }
 /* The / popup: one card like the plugin's pickers, its rows chips. Rows are matched by their label: the list's 4px end padding is a
    cell too, and sized like a row it left a blank strip under the last command. That padding gives the card its 4px top and bottom,
@@ -352,6 +366,7 @@ ${CTX_HEAD} > [data-cp-pct]::before { content: attr(data-cp-pct) "%"; margin-rig
 ${CTX_HEAD} > [data-cp-pct]::after { content: "used"; font-size: 12px; color: var(--cp-muted); }
 :root[data-cp-lang="zh"] ${CTX_HEAD} > [data-cp-pct]::after { content: "已用"; }
 :root[data-cp-lang="ko"] ${CTX_HEAD} > [data-cp-pct]::after { content: "사용됨"; }
+:root[data-cp-lang="ru"] ${CTX_HEAD} > [data-cp-pct]::after { content: "использовано"; }
 ${CTX_HEAD} > :nth-child(3) { grid-column: 2; grid-row: 2; justify-self: end; font-size: 12px !important; font-variant-numeric: tabular-nums; color: var(--cp-muted) !important; }
 ${CTX_HEAD}[data-cp-level]::after { content: ""; grid-column: 1 / -1; grid-row: 3; height: 4px; margin-top: 2px; border-radius: 999px; background: linear-gradient(to right, var(--cp-accent) var(--cp-pct), var(--cp-track) 0); }
 ${CTX_HEAD}[data-cp-level="high"]::after { background: linear-gradient(to right, var(--cp-warn) var(--cp-pct), var(--cp-track) 0); }
@@ -475,6 +490,9 @@ ${([["tool-call-group", "steps"], ["turn-summary", "steps"], ["tool-call-badge",
 [data-testid="tool-call-badge"] > ${ROW_HEAD} > button > [data-cp-part="row-label"] [dir]:nth-child(2) { font-family: var(--cp-mono) !important; font-size: calc(var(--cp-code) + 1px) !important; }
 /* Same pitch as the plugin's rows (TIGHT in views.tsx): 36 between rows, 20 to the reply text on either side. */
 [data-testid="tool-call-group"] { margin-top: var(--cp-d-row-top) !important; margin-bottom: var(--cp-d-row-bottom) !important; }
+/* From Paseo 0.22.5 a plugin row in place of a step gets a step's gap (0, or 4px before text), not the 16px TIGHT is set against. Not the
+   last row or one with its turn's footer (Paseo leaves no gap there), nor one on an opened turn's rail. */
+[data-history-row-id^='["paseo-chat-polish",']:not(:last-child):not([data-cp-on-rail]) > div:only-child:not(:has(> [data-cp-indent])) { margin-bottom: 16px !important; }
 /* The open-file button Paseo adds on hover is taller than the label; keep it from growing the row. */
 [data-testid="tool-call-open-file"] { margin-top: -4px !important; margin-bottom: -4px !important; }
 /* Expanded rows read like the plugin's: no filled header, children behind a 1px rule, details in a sunken block. */
@@ -513,7 +531,7 @@ ${SUMMARY_ICON}:not([data-cp-chev])::before { content: ""; position: absolute; l
 /* After the last row the rail runs 3px on and the reply follows as it does the plugin's open group; nothing follows on the rail, so a margin is safe. */
 [data-cp-indent-end] { padding-bottom: 3px !important; margin-bottom: calc(16px + var(--cp-d-row-bottom)) !important; }
 /* On the rail the plugin's rows sit flush, as in its own open group: no TIGHT margins (views.tsx), which space rows in the timeline. */
-[data-cp-indent] > [style="display: contents;"] > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+[data-cp-indent] > [data-cp-view] > * { margin-top: 0 !important; margin-bottom: 0 !important; }
 [data-cp-merged-away] { display: none !important; }
 /* A row Paseo keeps off an opened turn's rail (tagParts: data-cp-on-rail) draws the rail's line through its whole height, inside
    Paseo's 8px row inset and 9px in like the rail; only while the next row still sits on a rail, so a turn just closed drops it.
@@ -521,7 +539,7 @@ ${SUMMARY_ICON}:not([data-cp-chev])::before { content: ""; position: absolute; l
 ${ON_RAIL} { overflow: hidden; }
 ${ON_RAIL} > div { position: relative; margin-bottom: 0 !important; }
 ${ON_RAIL} > div::before { content: ""; position: absolute; left: 17px; top: 0; bottom: -100px; border-left: 1px solid var(--cp-rule); pointer-events: none; }
-[data-history-row-id]:has(+ [data-cp-on-rail] + [data-history-row-id] > div > [data-cp-indent]) > div { margin-bottom: 0 !important; } /* ON_RAIL's row before it; :has can't nest */
+[data-cp-before-rail]:has(+ [data-cp-on-rail] + [data-history-row-id] > div > [data-cp-indent]) > div { margin-bottom: 0 !important; } /* ON_RAIL's row before it (tagParts marks it: a :has on every row costs a restyle around each row that mounts); :has can't nest */
 /* Text between the turn's rows is one more step of the list: close to the rows on both sides, the same gap above and below
    (msg-item, here the rail, holds the gap below). */
 [data-cp-indent] > [data-testid="assistant-message"] { padding-top: 0 !important; padding-bottom: 0 !important; margin-top: calc(2 * var(--cp-d-pad)) !important; }
@@ -530,7 +548,7 @@ ${ON_RAIL} > div::before { content: ""; position: absolute; left: 17px; top: 0; 
    line stays put: a plugin view's display: contents wrapper has no box to move, so its child does, and the steps the plugin lists in
    an opened turn (MergedSteps: data-cp-turn-steps) each take their turn. */
 @keyframes cp-enter { from { opacity: 0; transform: translateY(-4px); } }
-:is([data-cp-indent][data-cp-enter] > :not([style="display: contents;"]), [data-cp-indent][data-cp-enter] > [style="display: contents;"] > :not([data-cp-turn-steps]), [data-cp-indent][data-cp-enter] [data-cp-turn-steps] > *) { animation: cp-enter 160ms cubic-bezier(0.23, 1, 0.32, 1) calc(var(--cp-enter-delay, 0ms) + var(--cp-enter-step, 0ms)) both; }
+:is([data-cp-indent][data-cp-enter] > :not([data-cp-view]), [data-cp-indent][data-cp-enter] > [data-cp-view] > :not([data-cp-turn-steps]), [data-cp-indent][data-cp-enter] [data-cp-turn-steps] > *) { animation: cp-enter 160ms cubic-bezier(0.23, 1, 0.32, 1) calc(var(--cp-enter-delay, 0ms) + var(--cp-enter-step, 0ms)) both; }
 ${[2, 3, 4, 5, 6].map((n) => `[data-cp-turn-steps] > :nth-child(${n}) { --cp-enter-step: ${(n - 1) * 15}ms; }`).join("\n")}
 [data-cp-turn-steps] > :nth-child(n + 7) { --cp-enter-step: 75ms; }
 :is([data-cp-part="badge-body"], [data-cp-part="group-body"])[data-cp-enter] { animation: cp-enter 140ms cubic-bezier(0.23, 1, 0.32, 1) both; }
